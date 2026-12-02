@@ -1,17 +1,17 @@
 // Manual, paid demonstration only. Never invoked by builds or automated tests.
 // npx deno run --unstable-sloppy-imports --config supabase/functions/deno.json
 //   --env-file=supabase/functions/.env --allow-env --allow-read
-//   --allow-write=docs/examples --allow-net=openrouter.ai scripts/demo-sport-ai.mjs
+//   --allow-write=docs/examples --allow-net=api.anthropic.com scripts/demo-sport-ai.mjs
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import process from "node:process";
-import { createHandler, MODEL } from "../supabase/functions/sport-assistant/handler.ts";
+import { createHandler, EFFORT, MODEL } from "../supabase/functions/sport-assistant/handler.ts";
 import { buildAssistantContext } from "../src/sport/ai/context.ts";
 import { createSession, completeSet } from "../src/sport/model.ts";
 import { equipmentLabels, exercises } from "../src/sport/catalog.ts";
 import { getSessionVolume } from "../src/sport/stats.ts";
 import { draftToTemplate } from "../src/sport/ai/draft.ts";
 
-if (!process.env.OPENROUTER_API_KEY) throw new Error("Secret serveur OpenRouter absent.");
+if (!process.env.ANTHROPIC_API_KEY) throw new Error("Secret serveur Anthropic absent.");
 const fixture = JSON.parse(
   await readFile(new URL("./fixtures/sport-ai-beginner.json", import.meta.url), "utf8"),
 );
@@ -46,11 +46,17 @@ const history = fixture.map((item, index) => {
 const now = new Date("2026-10-19T12:00:00.000Z");
 const context = buildAssistantContext(history, null, now);
 // Real provider, synthetic fixture only; no account, quota RPC or hosted DB writes.
+// A safety fallback can answer with another Claude model: record which one did.
+const servedModels = new Set();
 const handler = createHandler({
   env: (name) => process.env[name],
   authenticate: async () => "synthetic-demonstration",
   consumeQuota: async () => true,
-  fetch: globalThis.fetch,
+  fetch: async (...args) => {
+    const response = await globalThis.fetch(...args);
+    if (response.ok) servedModels.add((await response.clone().json()).model);
+    return response;
+  },
 });
 const demonstrations = [];
 async function ask(title, mode, prompt, options = {}) {
@@ -145,7 +151,7 @@ const moneyless = (value) =>
 const lines = [
   "# Assistant Sport — exemples réels sur cinq séances fictives",
   "",
-  `Modèle : \`${MODEL}\`, effort moyen. Réponses obtenues le ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })} par le même handler que l’application, auprès d’OpenRouter.`,
+  `Modèle demandé : \`${MODEL}\`, réflexion adaptative, effort \`${EFFORT}\` ; modèle(s) ayant répondu : ${[...servedModels].join(", ")}. Réponses obtenues le ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })} par le même handler que l’application, auprès de l’API Anthropic.`,
   "",
   "Toutes les données ci-dessous sont inventées. Aucun carnet personnel, compte connecté ou service de sauvegarde n’a été utilisé. Les contrôles d’authentification et de quota sont simulés pour cette démonstration ; les réponses du modèle sont réelles et validées par les schémas de l’application.",
   "",
@@ -216,7 +222,7 @@ await writeFile(
 );
 await writeFile(
   new URL("../docs/examples/sport-ai-beginner.json", import.meta.url),
-  `${JSON.stringify({ model: MODEL, reasoning: "medium", history, demonstrations }, null, 2)}\n`,
+  `${JSON.stringify({ model: MODEL, effort: EFFORT, servedModels: [...servedModels], history, demonstrations }, null, 2)}\n`,
   "utf8",
 );
 console.log(

@@ -1,4 +1,4 @@
-import { createHandler, MAX_REQUEST_BYTES, MODEL, type Dependencies } from "./handler.ts";
+import { createHandler, MAX_REQUEST_BYTES, MAX_TOKENS, MODEL, type Dependencies } from "./handler.ts";
 import { catalog } from "../_shared/sport-ai-contract.ts";
 
 function assert(value: unknown, message = "Assertion failed"): asserts value {
@@ -11,41 +11,85 @@ const input = () => ({
     recentSessions: [{ id: "mine", date: "2026-10-18T10:00:00.000Z", kind: "full", volumeKg: 10, sets: [] }], focusSessionId: null },
 });
 const answer = () => ({ message: "Une séance dans cette période.", observations: [{ text: "Une séance enregistrée.", sessionIds: ["mine"] }], draft: null });
+function providerMessage(content: unknown[], stopReason = "end_turn", model: string = MODEL) {
+  return Response.json({ id: "msg_test", type: "message", role: "assistant", model, content, stop_reason: stopReason, usage: { input_tokens: 1, output_tokens: 1 } });
+}
+const textBlock = (value: unknown) => ({ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) });
+// Adaptive thinking can put an empty thinking block before the answer.
 function upstream(value: unknown = answer(), scope = "training") {
-  return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify({ scope, response: value }) } }] });
+  return providerMessage([{ type: "thinking", thinking: "", signature: "test" }, textBlock({ scope, response: value })]);
 }
 function setup(overrides: Partial<Dependencies> = {}, variables: Record<string, string> = {}) {
   let calls = 0;
   let reservations = 0;
   let providerBody: Record<string, unknown> | undefined;
+  let providerHeaders: Headers | undefined;
   const handler = createHandler({
-    env: (key) => ({ OPENROUTER_API_KEY: "test-only", SPORT_AI_ALLOWED_ORIGINS: "https://app.example", ...variables })[key],
+    env: (key) => ({ ANTHROPIC_API_KEY: "test-only", SPORT_AI_ALLOWED_ORIGINS: "https://app.example", ...variables })[key],
     authenticate: async (token) => token === "valid" ? "verified-user" : null,
     consumeQuota: async (id, limits) => { assert(id === "verified-user"); assert(limits.userDaily === 20); reservations++; return true; },
     fetch: async (url, init) => {
-      assert(url === "https://openrouter.ai/api/v1/chat/completions");
-      calls++; providerBody = JSON.parse(String(init?.body)); return upstream();
+      const target = new URL(String(url));
+      assert(target.origin === "https://api.anthropic.com" && target.pathname === "/v1/messages");
+      calls++; providerBody = JSON.parse(String(init?.body)); providerHeaders = new Headers(init?.headers); return upstream();
     },
     ...overrides,
   });
   const request = (body: unknown = input(), headers: Record<string, string> = {}) => new Request("https://edge.example/sport-assistant", {
     method: "POST", headers: { authorization: "Bearer valid", "content-type": "application/json", origin: "https://app.example", ...headers }, body: JSON.stringify(body),
   });
-  return { handler, request, calls: () => calls, reservations: () => reservations, providerBody: () => providerBody };
+  return { handler, request, calls: () => calls, reservations: () => reservations, providerBody: () => providerBody, providerHeaders: () => providerHeaders };
 }
 
-Deno.test("verified request uses fixed model, reasoning, strict JSON and private provider policy", async () => {
+// Expands local references so that limits are counted on the schema the grammar sees.
+function inspectSchema(root: Record<string, unknown>) {
+  let unions = 0;
+  const walk = (node: Record<string, unknown>) => {
+    if (typeof node.$ref === "string") {
+      const name = node.$ref.replace("#/$defs/", "");
+      walk((root.$defs as Record<string, Record<string, unknown>>)[name]);
+      return;
+    }
+    for (const keyword of ["$schema", "oneOf", "not", "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "maxItems"])
+      assert(!(keyword in node), `Unsupported keyword sent to the provider: ${keyword}`);
+    if ("minItems" in node) assert(node.minItems === 0 || node.minItems === 1);
+    if (Array.isArray(node.anyOf) || Array.isArray(node.type)) unions++;
+    if (node.type === "object") {
+      const properties = node.properties as Record<string, Record<string, unknown>>;
+      assert(node.additionalProperties === false);
+      assert(Object.keys(properties).every((key) => (node.required as string[]).includes(key)), "Optional property");
+      Object.values(properties).forEach(walk);
+    }
+    if (node.items) walk(node.items as Record<string, unknown>);
+    (node.anyOf as Record<string, unknown>[] | undefined)?.forEach(walk);
+  };
+  walk(root);
+  return { unions };
+}
+
+Deno.test("verified request uses fixed model, adaptive thinking, high effort and a supported output schema", async () => {
   const t = setup(); const response = await t.handler(t.request());
-  assert(response.status === 200); assert(t.calls() === 1 && t.reservations() === 1);
+  assert(response.status === 200, `Unexpected status ${response.status}: ${await response.clone().text()}`);
+  assert(t.calls() === 1 && t.reservations() === 1);
   const body = t.providerBody()!;
-  assert(body.model === MODEL);
-  assert(JSON.stringify(body.reasoning) === '{"effort":"medium"}');
-  assert(JSON.stringify(body.provider) === '{"require_parameters":true,"data_collection":"deny","zdr":true}');
-  assert((body.response_format as { json_schema: { strict: boolean } }).json_schema.strict);
-  const schema = (body.response_format as { json_schema: { schema: { required: string[] } } }).json_schema.schema;
-  assert(schema.required.includes("scope") && schema.required.includes("response"));
-  assert(!("tools" in body)); assert(response.headers.get("access-control-allow-origin") === "https://app.example");
-  const system = (body.messages as { content: string }[])[0].content;
+  assert(body.model === MODEL && MODEL === "claude-sonnet-5-5");
+  assert(body.max_tokens === MAX_TOKENS);
+  assert(JSON.stringify(body.thinking) === '{"type":"adaptive"}');
+  assert(body.fallbacks === "default");
+  const output = body.output_config as { effort: string; format: { type: string; schema: Record<string, unknown> } };
+  assert(output.effort === "high" && output.format.type === "json_schema");
+  const schema = output.format.schema;
+  assert((schema.required as string[]).includes("scope") && (schema.required as string[]).includes("response"));
+  // Structured outputs accept at most 16 union-typed parameters per request.
+  const { unions } = inspectSchema(schema);
+  assert(unions > 0 && unions <= 16, `Unexpected union count: ${unions}`);
+  assert(!("tools" in body) && !("provider" in body) && !("temperature" in body));
+  const headers = t.providerHeaders()!;
+  // The server key authenticates the call; the signed-in user's token is never forwarded.
+  assert(headers.get("authorization") === "Bearer test-only" && !headers.has("apikey"));
+  assert(headers.get("anthropic-beta")?.includes("server-side-fallback-2026-07-01"));
+  assert(response.headers.get("access-control-allow-origin") === "https://app.example");
+  const system = body.system as string;
   assert(system.includes("En mode prepare, propose une séance"));
   assert(system.includes("propose des séries, répétitions et temps de repos concrets"));
   assert(system.includes("En mode import, conserve uniquement les valeurs explicites"));
@@ -123,8 +167,10 @@ Deno.test("prompt injection stays inside untrusted user JSON", async () => {
   const response = await t.handler(t.request(body));
   assert(response.status === 200, `Unexpected status ${response.status}: ${await response.text()}`);
   const messages = t.providerBody()!.messages as { role: string; content: string }[];
-  assert(messages.length === 2 && messages[0].role === "system" && messages[1].role === "user");
-  assert(messages[0].content.includes("non fiables")); assert(!messages[0].content.includes("https://evil.example"));
+  const system = t.providerBody()!.system as string;
+  assert(messages.length === 1 && messages[0].role === "user");
+  assert(messages[0].content.includes("https://evil.example"));
+  assert(system.includes("non fiables")); assert(!system.includes("https://evil.example"));
 });
 Deno.test("quota rejection and quota outage never contact provider", async () => {
   for (const [consumeQuota, status] of [[async () => false, 429], [async () => { throw new Error("database secret"); }, 503]] as const) {
@@ -137,18 +183,44 @@ Deno.test("timeout aborts a provider with no retry", async () => {
   const t = setup({ timeoutMs: 5, fetch: (_url, init) => { calls++; signal = init?.signal ?? undefined; return new Promise(() => {}); } });
   assert((await t.handler(t.request())).status === 504); assert(signal?.aborted); assert(calls === 1);
 });
-Deno.test("provider failures, refusal, truncation, tools and excessive responses are safe", async () => {
+Deno.test("provider errors are safe and never retried", async () => {
+  for (const status of [400, 401, 429, 500, 529]) {
+    let calls = 0;
+    const t = setup({ fetch: async () => { calls++; return Response.json({ type: "error", error: { type: "api_error", message: "private upstream payload" } }, { status }); } });
+    const response = await t.handler(t.request());
+    assert(response.status === 502 && calls === 1);
+    const text = await response.text();
+    assert(text.includes("provider_unavailable") && !text.includes("private"));
+  }
+  const offline = setup({ fetch: () => Promise.reject(new TypeError("private network detail")) });
+  const response = await offline.handler(offline.request());
+  assert(response.status === 502 && !(await response.text()).includes("private"));
+});
+Deno.test("refusal, truncation, unexpected stops and unusable content are safe", async () => {
+  const valid = textBlock({ scope: "training", response: answer() });
   const cases: [Response, number][] = [
-    [new Response("private upstream payload", { status: 500 }), 502],
-    [Response.json({ choices: [{ message: { refusal: "private refusal" } }] }), 422],
-    [Response.json({ choices: [{ finish_reason: "length", message: { content: "{}" } }] }), 502],
-    [Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(answer()), tool_calls: [{}] } }] }), 502],
-    [new Response("x".repeat(128001)), 502],
-    [new Response("not JSON"), 502],
+    [providerMessage([], "refusal"), 422],
+    [providerMessage([textBlock("private partial answer")], "refusal"), 422],
+    [providerMessage([valid], "max_tokens"), 502],
+    [providerMessage([valid], "tool_use"), 502],
+    [providerMessage([valid], "pause_turn"), 502],
+    [providerMessage([], "end_turn"), 502],
+    [providerMessage([textBlock("private text that is not JSON")]), 502],
+    [upstream({ ...answer(), message: "x".repeat(4001) }), 502],
+    [new Response("private payload that is not a message"), 502],
   ];
   for (const [provider, status] of cases) {
-    const t = setup({ fetch: async () => provider }); const response = await t.handler(t.request()); assert(response.status === status); assert(!(await response.text()).includes("private"));
+    const t = setup({ fetch: async () => provider }); const response = await t.handler(t.request());
+    assert(response.status === status, `Expected ${status}, got ${response.status}`);
+    assert(!(await response.text()).includes("private"));
   }
+});
+Deno.test("an answer served by a fallback model is validated like any other", async () => {
+  const marker = { type: "fallback", from: { model: MODEL }, to: { model: "claude-sonnet-5" }, trigger: { type: "refusal", category: "cyber" } };
+  const t = setup({ fetch: async () => providerMessage([marker, textBlock({ scope: "training", response: answer() })], "end_turn", "claude-sonnet-5") });
+  const response = await t.handler(t.request());
+  assert(response.status === 200);
+  assert(JSON.stringify(await response.json()) === JSON.stringify(answer()));
 });
 Deno.test("rejects invented sources and incompatible draft equipment", async () => {
   const invented = { ...answer(), observations: [{ text: "Inventé", sessionIds: ["other-user"] }] };
@@ -213,7 +285,7 @@ Deno.test("mixed requests retain only the training answer without exposing the i
 });
 
 Deno.test("the server rejects missing or unknown provider scope and client-supplied classification", async () => {
-  const missing = Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(answer()) } }] });
+  const missing = providerMessage([textBlock(answer())]);
   const absent = setup({ fetch: async () => missing });
   assert((await absent.handler(absent.request())).status === 502);
   const unknown = setup({ fetch: async () => upstream(answer(), "anything") });
@@ -238,7 +310,7 @@ Deno.test("accepts full-history payloads above the old request budget", async ()
   const t = setup();
   const response = await t.handler(t.request(body));
   assert(response.status === 200, `Unexpected status ${response.status}: ${await response.text()}`);
-  const sent = JSON.parse(((t.providerBody()!.messages as { role: string; content: string }[])[1]).content);
+  const sent = JSON.parse(((t.providerBody()!.messages as { role: string; content: string }[])[0]).content);
   assert(sent.context.recentSessions.length === 37);
   assert(sent.context.recentSessions.slice(0, 36).every((session: { sets: unknown[] }) => session.sets.length === 100));
 });

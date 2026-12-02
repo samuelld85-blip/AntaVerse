@@ -20,7 +20,7 @@ réseau) et **SDK** (communique avec un serveur).
 | `zod`                                    | Validation de schémas de données                                                   | Non — 100 % local                                             | Non                                                         |
 | `@capacitor/core` / `@capacitor/android` / `@capacitor/ios` | Pont et conteneur natif Android/iOS ; sert les fichiers statiques et expose le chronomètre système local | Non — aucun service distant Capacitor n'est configuré | Non |
 | `@supabase/supabase-js` | **SDK** du backend Sport : Auth (e-mail/mot de passe, OAuth Google/Apple), base PostgreSQL (carnet, amis, likes/commentaires), abonnements Web Push | **Oui** — mais uniquement importé par `src/sport/cloud/`, uniquement si Supabase est configuré au build, uniquement sur `/sport`, et sans effet tant qu'aucun compte n'est créé | **Oui** dès que la couche compte est activée en production — voir `docs/store/APPLE_PRIVACY_DECLARATION.md` et `GOOGLE_DATA_SAFETY.md` |
-| OpenRouter (API via Edge Function `sport-assistant`) | Intermédiaire de modèle pour les demandes contextuelles de l’assistant Sport ; modèle fixe `openai/gpt-6.1-sol`, raisonnement `medium` | **Oui** — un clic sur Préparer, Relire ou Progression envoie la demande ; l’import est transmis après saisie et un seul envoi. Le contexte contient toutes les séances terminées du compte, tous leurs sets terminés et les statistiques calculées. Configuration demandant `data_collection: deny` et `zdr: true` | **Oui**, pour les données transmises au service et au fournisseur ; voir inventaire, déclarations store et politique de confidentialité |
+| `@anthropic-ai/sdk` (API Anthropic, Edge Function `sport-assistant` uniquement) | Client officiel du modèle pour les demandes contextuelles de l’assistant Sport ; modèle fixe `claude-sonnet-5-5`, réflexion adaptative, effort `high`. Absent du bundle navigateur | **Oui** — un clic sur Préparer, Relire ou Progression envoie la demande ; l’import est transmis après saisie et un seul envoi. Le contexte contient toutes les séances terminées du compte, tous leurs sets terminés et les statistiques calculées | **Oui**, pour les données transmises à Anthropic ; voir la section Anthropic, l’inventaire, les déclarations store et la politique de confidentialité |
 
 À l'exception de `@supabase/supabase-js`, **aucune de ces dépendances n'est
 un SDK de collecte** : ce sont des bibliothèques exécutées entièrement dans
@@ -43,7 +43,7 @@ couche compte optionnelle du module Sport (`src/sport/cloud/`, `supabase/`).
   d'amis sur des séances terminées, abonnements Web Push. Quand l’utilisateur
   touche Préparer, Relire ou Progression, Supabase reçoit le texte de la
   demande et toutes ses séances terminées avec toutes leurs séries et
-  statistiques, puis les relaie à OpenRouter. L’import est transmis après
+  statistiques, puis les relaie à Anthropic. L’import est transmis après
   saisie et un seul envoi.
 - **Région** : choisie à la création du projet Supabase. La région et les
   garanties de transfert applicables doivent être tenues à jour dans
@@ -58,6 +58,30 @@ couche compte optionnelle du module Sport (`src/sport/cloud/`, `supabase/`).
   et la clé VAPID *publique*. Clé service-role, secrets OAuth, mot de passe
   de base et clé VAPID privée restent côté serveur — jamais dans
   `NEXT_PUBLIC_*` ni `src/`.
+
+## Anthropic — modèle de l’assistant Sport
+
+Appel direct à `api.anthropic.com` depuis la fonction `sport-assistant`, sans
+intermédiaire. La documentation d’Anthropic le désigne comme sous-traitant des
+données de son API. Politiques consultées le **2 décembre 2026** :
+
+- **Conservation** : entrées et sorties de l’API supprimées automatiquement dans
+  les 30 jours ([politique commerciale](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)), sauf accord différent,
+  obligation légale ou application de la politique d’utilisation. Contenu signalé :
+  jusqu’à 2 ans ; scores de classification associés : jusqu’à 7 ans. La
+  [page technique de l’API](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention) indique que les conversations ne
+  sont pas conservées par défaut pour les besoins des fonctionnalités ; nos textes
+  retiennent la formulation la plus prudente (jusqu’à 30 jours).
+- **Entraînement** : pas d’utilisation
+  [par défaut](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training) des données des produits commerciaux. AntaVerse
+  n’envoie aucun retour d’évaluation.
+- **Rétention nulle (ZDR)** : sur accord seulement ; **aucun n’est en place**.
+- **Sorties structurées** : le schéma JSON (sans donnée utilisateur) est mis en
+  cache jusqu’à 24 h.
+- **Localisation** : `inference_geo` n’est pas fixé (inférence possible dans toute
+  région disponible) ; le [stockage](https://platform.claude.com/docs/en/manage-claude/data-residency) est aux États-Unis.
+- **Repli sur refus** : Anthropic peut rejouer une demande déclinée sur un autre
+  modèle Claude, dans le même appel.
 
 ## Connexions sociales — Google et Apple
 
@@ -86,7 +110,7 @@ réseau applicatif du dépôt est le client Supabase, confiné à
 `src/sport/cloud/` (voir plus haut) ; il ne fait ni mesure d'audience ni
 suivi. Les seuls appels applicatifs sont ceux du client Supabase dans
 `src/sport/cloud/` et, pour l’assistant explicitement déclenché, la fonction
-Edge qui transmet la requête à OpenRouter (voir
+Edge qui transmet la requête à Anthropic (voir
 `docs/compliance/DATA_INVENTORY.md`).
 
 ## Hébergement

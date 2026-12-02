@@ -1,6 +1,7 @@
 # Préparation — App Privacy (App Store Connect)
 
-Dernière vérification des exigences stores : 2026-10-20. Document
+Dernière vérification des exigences stores : 2026-10-20 ; fournisseur de
+l’assistant Sport et rétention revus le 2026-12-02. Document
 préparatoire pour remplir le questionnaire "App Privacy" d'App Store
 Connect, basé sur l'audit réel du code (`docs/compliance/DATA_INVENTORY.md`,
 `docs/compliance/THIRD_PARTY_SERVICES.md`,
@@ -53,14 +54,20 @@ relecture et progression assistées). Ni publicité, ni analytics, ni partage à
 des fins de tracking.
 
 Dans une build qui inclut l’assistant Sport, un clic sur Préparer, Relire ou
-Progression envoie la demande et le contexte sportif à Supabase, OpenRouter et
-au fournisseur du modèle ; l’import est transmis après saisie et un seul envoi.
+Progression envoie la demande et le contexte sportif à Supabase puis à
+Anthropic ; l’import est transmis après saisie et un seul envoi.
 Le contexte comprend toutes les séances terminées du compte, toutes leurs
 séries terminées et les statistiques calculées. Les noms, e-mails, pseudos,
 commentaires, photos et données d’amis sont exclus. Le texte libre peut contenir
 des identifiants directs que l’application ne peut pas filtrer automatiquement.
 Ces traitements et destinataires sont à déclarer pour toute build qui inclut
 cette fonction.
+
+Anthropic supprime par défaut les entrées et sorties de son API dans les
+30 jours (contenu signalé : jusqu’à 2 ans ; scores de classification : jusqu’à
+7 ans) et aucun accord de rétention nulle n’est en place : ne pas déclarer ces
+données comme traitées de façon éphémère ni affirmer qu’elles ne sont pas
+conservées. Détail : `docs/compliance/THIRD_PARTY_SERVICES.md` § Anthropic.
 
 ## Tracking (ATT)
 

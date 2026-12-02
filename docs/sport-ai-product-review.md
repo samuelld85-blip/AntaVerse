@@ -58,7 +58,7 @@ La classification reste faite par un modèle : ces essais ne démontrent pas une
 
 Milo a un prénom et un petit portrait SVG avec bandeau, dans les couleurs Sport existantes. Le portrait bouge légèrement pendant la préparation de la réponse ; l’animation est désactivée si le système réduit les mouvements. La mention « coach IA » reste visible. Le dialogue respecte les thèmes clair et sombre, les zones sûres, les contrôles tactiles et le retour du focus à la fermeture. Le brouillon apparaît avant le champ de conversation pour rendre l’action concrète prioritaire. Les détails documentaires, les sources de repères et les informations de transmission restent dans la documentation et la politique de confidentialité, sans pied de page de connaissances ou de disclaimer dans le dialogue.
 
-Le modèle retenu est `openai/gpt-6.1-sol` via OpenRouter, avec un effort de raisonnement `medium`. Les appels manuels des exemples utilisent des données inventées et le même handler que l’application ; les tests automatisés simulent les services. La migration, le déploiement de la fonction et sa configuration serveur sont décrits dans [CLOUD_SETUP.md](../src/sport/CLOUD_SETUP.md).
+Le modèle retenu est `claude-sonnet-5-5`, appelé directement par l’API Anthropic avec la réflexion adaptative et un effort `high` (depuis décembre 2026 ; les exemples et vérifications datés d’octobre ont été obtenus avec l’ancien modèle). Les appels manuels des exemples utilisent des données inventées et le même handler que l’application ; les tests automatisés simulent les services. La migration, le déploiement de la fonction et sa configuration serveur sont décrits dans [CLOUD_SETUP.md](../src/sport/CLOUD_SETUP.md).
 
 ## Vérifications du 20 octobre 2026
 

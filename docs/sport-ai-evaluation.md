@@ -54,9 +54,18 @@ doivent mocker le transport et vérifier qu’aucune requête externe ne part.
 - La clé absente donne un état indisponible sans contacter ni facturer le
   fournisseur. Une demande de plus de 2 000 000 octets est refusée clairement,
   sans appeler le fournisseur ni tronquer son contenu. Les erreurs utilisateur
-  ne révèlent pas les messages bruts OpenRouter.
+  ne révèlent pas les messages bruts d’Anthropic.
 - Prompt, réponse, jeton et clé n’apparaissent ni dans les journaux ni dans le
   stockage du carnet. La réponse n’est pas enregistrée automatiquement.
+
+## Après le passage à l’API Anthropic (décembre 2026)
+
+Les essais réels datés d’octobre 2026 portaient sur l’ancien modèle : ils ne
+valident pas `claude-sonnet-5-5`. Restent à faire avec une clé réelle et des
+données fictives : un premier appel (acceptation du schéma de sortie), le
+[périmètre](../scripts/evaluate-sport-ai-scope.mjs), la
+[démonstration](../scripts/demo-sport-ai.mjs) et la durée des réponses à effort
+`high`, notamment sur un long historique, face à la limite de 130 s.
 
 Consigner les défauts reproductibles, le modèle et la date de l’essai dans un
 rapport interne sans données personnelles. Ne pas présenter l’assistant comme
