@@ -15,6 +15,7 @@ import {
   defaultConfig,
   defaultFreeConfig,
   emptyStore,
+  equipmentWithGripLabel,
   finishSession,
   lastConfigForExercise,
   loadStore,
@@ -46,6 +47,28 @@ describe("sport training log", () => {
       [20, 10, "dumbbell"],
     ]);
     expect(completeSet(entry)).toBe(entry);
+  });
+  it("records the pulley grip on cable sets only and keeps it for the next session", () => {
+    let entry = createEntry({ ...defaultConfig("cable-row"), sets: 2, grip: "v-bar" });
+    entry = completeSet(entry, "2026-09-07T10:00:00.000Z");
+    entry = { ...entry, config: { ...entry.config, equipment: "machine" } };
+    entry = completeSet(entry, "2026-09-07T10:03:00.000Z");
+    expect(entry.completedSets.map((s) => s.grip)).toEqual(["v-bar", undefined]);
+    expect(equipmentWithGripLabel(entry.completedSets[0]!)).toBe("Poulie · Barre V");
+    expect(equipmentWithGripLabel(entry.completedSets[1]!)).toBe("Machine");
+
+    const session = finishSession({ ...createSession("pull"), exercises: [entry] });
+    const parsed = storeSchema.parse({ ...emptyStore(), history: [session] });
+    expect(parsed.history[0]!.exercises[0]!.completedSets[0]!.grip).toBe("v-bar");
+    expect(lastConfigForExercise(parsed.history, "cable-row")?.grip).toBe("v-bar");
+    expect(configKey({ ...entry.config, grip: "rope" })).not.toBe(configKey(entry.config));
+  });
+  it("still reads carnets saved before the pulley grip existed", () => {
+    const entry = completeSet(createEntry(defaultConfig("cable-row")), "2026-09-07T10:00:00.000Z");
+    const session = finishSession({ ...createSession("pull"), exercises: [entry] });
+    const result = storeSchema.safeParse({ ...emptyStore(), history: [session] });
+    expect(result.success).toBe(true);
+    expect(equipmentWithGripLabel(entry.config)).toBe("Poulie");
   });
   it("records a superset as one entry with two sets per completed round", () => {
     let entry = createEntry(

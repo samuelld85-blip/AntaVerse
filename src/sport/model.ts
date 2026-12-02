@@ -3,9 +3,13 @@ import { notifySaveChanged } from "./cloud/changed";
 import { PHOTO_REF_PATTERN } from "./photo-store";
 import {
   defaultFreeRestSeconds,
+  equipmentLabels,
   exercises,
+  gripIds,
+  gripLabels,
   progressionLoadIncrementKg,
   type Equipment,
+  type Grip,
   type SessionKind,
 } from "./catalog";
 
@@ -13,6 +17,8 @@ const configSchema = z
   .object({
     exerciseId: z.string().refine((id) => exercises.some((ex) => ex.id === id)),
     equipment: z.enum(["barbell", "dumbbell", "machine", "cable", "bodyweight"]),
+    // Pulley attachment, only set with the `cable` equipment.
+    grip: z.enum(gripIds).optional(),
     sets: z.number().int().min(1).max(30),
     restSeconds: z.number().int().min(5).max(1800),
     loadKg: z.number().min(0).max(2000),
@@ -29,6 +35,7 @@ const setSchema = z.object({
     .refine((id) => exercises.some((ex) => ex.id === id))
     .optional(),
   equipment: z.enum(["barbell", "dumbbell", "machine", "cable", "bodyweight"]),
+  grip: z.enum(gripIds).optional(),
   loadKg: z.number().min(0).max(2000),
   reps: z.number().int().min(1).max(200).nullable(),
 });
@@ -107,7 +114,13 @@ export const emptyStore = (): SportStore => ({
   templates: [],
 });
 export const configKey = (c: ExerciseConfig) =>
-  JSON.stringify([c.exerciseId, c.equipment, c.sets, c.restSeconds, c.loadKg, c.reps]);
+  JSON.stringify([c.exerciseId, c.equipment, c.sets, c.restSeconds, c.loadKg, c.reps, c.grip ?? null]);
+
+/** Equipment label, with the pulley attachment when one was chosen: "Poulie · Corde". */
+export const equipmentWithGripLabel = (c: { equipment: Equipment; grip?: Grip }) =>
+  c.equipment === "cable" && c.grip
+    ? `${equipmentLabels.cable} · ${gripLabels[c.grip]}`
+    : equipmentLabels[c.equipment];
 
 /**
  * Dumbbell loads are stored per dumbbell. Moving from a barbell therefore splits
@@ -209,6 +222,7 @@ export function completeSet(entry: ExerciseEntry, now = new Date().toISOString()
     completedAt: now,
     exerciseId: config.exerciseId,
     equipment: config.equipment,
+    ...(config.equipment === "cable" && config.grip ? { grip: config.grip } : {}),
     loadKg: config.loadKg,
     reps: config.reps,
   });

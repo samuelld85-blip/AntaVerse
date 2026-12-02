@@ -3,8 +3,11 @@ import { useState, type ChangeEvent } from "react";
 import {
   equipmentLabels,
   exercises,
+  gripIds,
+  gripLabels,
   sessionLabels,
   type Equipment,
+  type Grip,
   type SessionKind,
 } from "./catalog";
 import {
@@ -145,15 +148,20 @@ export function HistoryEditor({
                 }
               : undefined,
             exercises: exerciseFeedback.map(({ entry, feedback }) => {
-              const completedSets = entry.completedSets.map((set, i) => ({
-                ...set,
-                completedAt: shifted(set.completedAt),
-                equipment: String(form.get(`${entry.id}-${i}-equipment`)) as Equipment,
-                loadKg: Number(form.get(`${entry.id}-${i}-load`)),
-                reps: form.get(`${entry.id}-${i}-reps`)
-                  ? Number(form.get(`${entry.id}-${i}-reps`))
-                  : null,
-              }));
+              const completedSets = entry.completedSets.map((set, i) => {
+                const equipment = String(form.get(`${entry.id}-${i}-equipment`)) as Equipment;
+                const grip = form.get(`${entry.id}-${i}-grip`) as Grip | "" | null;
+                return {
+                  ...set,
+                  completedAt: shifted(set.completedAt),
+                  equipment,
+                  grip: equipment === "cable" && grip ? grip : undefined,
+                  loadKg: Number(form.get(`${entry.id}-${i}-load`)),
+                  reps: form.get(`${entry.id}-${i}-reps`)
+                    ? Number(form.get(`${entry.id}-${i}-reps`))
+                    : null,
+                };
+              });
               const lastFor = (config: typeof entry.config) =>
                 [...completedSets]
                   .reverse()
@@ -164,6 +172,7 @@ export function HistoryEditor({
                 return {
                   ...config,
                   equipment: last.equipment,
+                  grip: last.grip,
                   loadKg: last.loadKg,
                   reps: last.reps,
                 };
@@ -400,6 +409,23 @@ export function HistoryEditor({
                           ))}
                       </select>
                     </label>
+                    {(setEdit?.equipment ?? set.equipment) === "cable" && (
+                      <label className={styles.field}>
+                        Prise
+                        <select
+                          aria-label={`Prise série ${i + 1} ${entry.id}`}
+                          name={`${entry.id}-${i}-grip`}
+                          defaultValue={set.grip ?? ""}
+                        >
+                          <option value="">Non précisée</option>
+                          {gripIds.map((g) => (
+                            <option key={g} value={g}>
+                              {gripLabels[g]}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     <label className={styles.field}>
                       Charge (kg)
                       <input

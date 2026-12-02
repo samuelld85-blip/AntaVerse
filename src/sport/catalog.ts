@@ -6,6 +6,15 @@ export const equipmentLabels = {
   bodyweight: "Poids du corps",
 } as const;
 export type Equipment = keyof typeof equipmentLabels;
+/** Attachment clipped on the pulley. Only meaningful with the `cable` equipment. */
+export const gripLabels = {
+  rope: "Corde",
+  "straight-bar": "Barre droite",
+  "ez-bar": "Barre EZ",
+  "v-bar": "Barre V",
+} as const;
+export type Grip = keyof typeof gripLabels;
+export const gripIds = Object.keys(gripLabels) as [Grip, ...Grip[]];
 export const muscleLabels = {
   chest: "Pectoraux",
   shoulders: "Épaules",

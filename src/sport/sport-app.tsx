@@ -29,10 +29,13 @@ import {
 import {
   equipmentLabels,
   exercises,
+  gripIds,
+  gripLabels,
   muscleLabels,
   searchExercises,
   sessionLabels,
   type Equipment,
+  type Grip,
   type SessionKind,
 } from "./catalog";
 import {
@@ -44,6 +47,7 @@ import {
   createSession,
   defaultConfig,
   defaultFreeConfig,
+  equipmentWithGripLabel,
   finishSession,
   lastConfigForExercise,
   loadStore,
@@ -131,7 +135,7 @@ const recoveryDurations = [30, 60, 90, 120, 180, 300] as const;
 function ConfigSummary({ config }: { config: ExerciseConfig }) {
   return (
     <span>
-      {equipmentLabels[config.equipment]} · {loadLabel(config)}
+      {equipmentWithGripLabel(config)} · {loadLabel(config)}
       <br />
       {config.sets} séries{config.reps ? ` × ${config.reps} rép.` : ""} · repos{" "}
       {timeLabel(config.restSeconds)}
@@ -408,6 +412,7 @@ function ConfigForm({
   heading?: string;
 }) {
   const [equipment, setEquipment] = useState<Equipment>(initial.equipment);
+  const [grip, setGrip] = useState<Grip | "">(initial.grip ?? "");
   const [loadKg, setLoadKg] = useState(initial.loadKg);
   const [formError, setFormError] = useState("");
   const exercise = exercises.find((ex) => ex.id === initial.exerciseId)!;
@@ -430,6 +435,7 @@ function ConfigForm({
           onSubmit({
             exerciseId: initial.exerciseId,
             equipment,
+            ...(equipment === "cable" && grip ? { grip } : {}),
             sets: Number(values.get("sets")),
             restSeconds,
             loadKg,
@@ -454,6 +460,19 @@ function ConfigForm({
             ))}
           </select>
         </label>
+        {equipment === "cable" && (
+          <label className={styles.field}>
+            Prise <span className={styles.optional}>facultatif</span>
+            <select value={grip} onChange={(event) => setGrip(event.target.value as Grip | "")}>
+              <option value="">Non précisée</option>
+              {gripIds.map((item) => (
+                <option key={item} value={item}>
+                  {gripLabels[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className={styles.fields}>
           <label className={styles.field}>
             Séries
@@ -580,6 +599,7 @@ function ConfigForm({
                 onAddSuperset({
                   exerciseId: initial.exerciseId,
                   equipment,
+                  ...(equipment === "cable" && grip ? { grip } : {}),
                   sets: Number(values.get("sets")),
                   restSeconds,
                   loadKg,
@@ -2315,8 +2335,8 @@ export function SportApp() {
                             </div>
                             <p>
                               {e.superset
-                                ? `${equipmentLabels[e.config.equipment]} + ${equipmentLabels[e.superset.equipment]} · repos prévu `
-                                : `${equipmentLabels[e.config.equipment]} · repos prévu `}
+                                ? `${equipmentWithGripLabel(e.config)} + ${equipmentWithGripLabel(e.superset)} · repos prévu `
+                                : `${equipmentWithGripLabel(e.config)} · repos prévu `}
                               {timeLabel(e.config.restSeconds)}
                             </p>
                             {e.feedback?.comment.trim() && (
@@ -2333,6 +2353,7 @@ export function SportApp() {
                                   sets.every(
                                     (set) =>
                                       set.equipment === first!.equipment &&
+                                      set.grip === first!.grip &&
                                       set.loadKg === first!.loadKg &&
                                       set.reps === first!.reps,
                                   );
@@ -2341,7 +2362,7 @@ export function SportApp() {
                                     <li key={`${config.exerciseId}-compact`}>
                                       <span>{sets.length} séries</span>
                                       <strong>
-                                        {equipmentLabels[first!.equipment]} ·{" "}
+                                        {equipmentWithGripLabel(first!)} ·{" "}
                                         {loadLabel({
                                           ...config,
                                           equipment: first!.equipment,
@@ -2359,7 +2380,7 @@ export function SportApp() {
                                       Série {index + 1}
                                     </span>
                                     <strong>
-                                      {equipmentLabels[set.equipment]} ·{" "}
+                                      {equipmentWithGripLabel(set)} ·{" "}
                                       {loadLabel({
                                         ...config,
                                         equipment: set.equipment,
