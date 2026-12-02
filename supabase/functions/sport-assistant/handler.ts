@@ -1,3 +1,5 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import coachKnowledge from "../_shared/coach-knowledge.json" with { type: "json" };
 import {
@@ -5,16 +7,23 @@ import {
   type AssistantRequest, type AssistantResponse,
 } from "../_shared/sport-ai-contract.ts";
 
-export const MODEL = "openai/gpt-6.1-sol";
+export const MODEL = "claude-sonnet-5-5";
+export const EFFORT = "high";
+const PROVIDER_ORIGIN = "https://api.anthropic.com";
 export const MAX_REQUEST_BYTES = 2_000_000;
-const MAX_PROVIDER_BYTES = 128_000;
-const PROVIDER_URL = "https://openrouter.ai/api/v1/chat/completions";
+// Thinking counts toward this ceiling, even though its text is never returned.
+export const MAX_TOKENS = 16_000;
+// Supabase answers 504 itself after 150 s without a response from the function;
+// stay below it so the app receives our own error. The client waits a bit longer.
+export const PROVIDER_TIMEOUT_MS = 130_000;
 // Provider-only classification is never exposed through the public API.
 const providerSchema = z.object({
   scope: z.enum(["training", "off_topic", "medical"]),
   response: responseSchema,
 }).strict();
-const providerJsonSchema = z.toJSONSchema(providerSchema, { target: "draft-7" });
+// Structured outputs reject length and range keywords: the SDK helper moves them
+// into descriptions, and providerSchema still enforces them on the way back.
+const OUTPUT_FORMAT = zodOutputFormat(providerSchema);
 const SCOPE_RESPONSES: Record<"off_topic" | "medical", AssistantResponse> = {
   off_topic: {
     message: "Moi, c’est Milo, ton coach IA pour l’entraînement. Je peux t’aider à préparer une séance, l’adapter ou faire le point sur tes progrès ; je reste dans ce cadre.",
@@ -114,7 +123,8 @@ export function createHandler(deps: Dependencies) {
     let userId: string | null;
     try { userId = await deps.authenticate(token); } catch { userId = null; }
     if (!userId) return error(401, "unauthorized", "Reconnectez-vous pour utiliser l’assistant.");
-    if (!deps.env("OPENROUTER_API_KEY")) return error(503, "not_configured", "L’assistant Sport n’est pas encore configuré.");
+    const apiKey = deps.env("ANTHROPIC_API_KEY");
+    if (!apiKey) return error(503, "not_configured", "L’assistant Sport n’est pas encore configuré.");
     if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
       return error(415, "invalid_content_type", "Une requête JSON est attendue.");
     const contentLength = request.headers.get("content-length");
@@ -139,32 +149,36 @@ export function createHandler(deps: Dependencies) {
       if (!accepted) return error(429, "quota_exceeded", "Limite de l’assistant atteinte. Réessayez plus tard.");
     } catch { return error(503, "quota_unavailable", "L’assistant est temporairement indisponible."); }
     const controller = new AbortController();
+    const timeoutMs = deps.timeoutMs ?? PROVIDER_TIMEOUT_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       // Race also bounds response-body reading, even if a transport ignores abort.
       const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => { controller.abort(); reject(new Error("TIMEOUT")); }, deps.timeoutMs ?? 90_000);
+        timer = setTimeout(() => { controller.abort(); reject(new Error("TIMEOUT")); }, timeoutMs);
       });
       const operation = async () => {
-        const upstream = await deps.fetch(PROVIDER_URL, {
-          method: "POST", signal: controller.signal,
-          headers: { "Authorization": `Bearer ${deps.env("OPENROUTER_API_KEY")}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: MODEL,
-            reasoning: { effort: "medium" },
-            provider: { require_parameters: true, data_collection: "deny", zdr: true },
-            max_tokens: 8192,
-            response_format: { type: "json_schema", json_schema: { name: "sport_assistant", strict: true, schema: providerJsonSchema } },
-            messages: [{ role: "system", content: SYSTEM }, { role: "user", content: JSON.stringify(input) }],
-          }),
-        });
-        if (!upstream.ok) { await upstream.body?.cancel(); return error(502, "provider_unavailable", "L’assistant est temporairement indisponible."); }
-        const raw = JSON.parse(await boundedText(upstream.body, MAX_PROVIDER_BYTES));
-        const choice = raw?.choices?.[0];
-        if (choice?.message?.refusal) return error(422, "refused", "L’assistant ne peut pas répondre à cette demande. Reformulez-la.");
-        if (choice?.finish_reason !== "stop" || choice.message?.tool_calls || typeof choice?.message?.content !== "string")
+        // No retry: one quota reservation pays for at most one request.
+        const client = new Anthropic({ apiKey, authToken: null, baseURL: PROVIDER_ORIGIN, fetch: deps.fetch, maxRetries: 0 });
+        const message = await client.beta.messages.create({
+          model: MODEL,
+          max_tokens: MAX_TOKENS,
+          thinking: { type: "adaptive" },
+          output_config: { effort: EFFORT, format: OUTPUT_FORMAT },
+          // A safety-classifier decline may be retried by Anthropic on another Claude model.
+          betas: ["server-side-fallback-2026-07-01"],
+          fallbacks: "default",
+          system: SYSTEM,
+          messages: [{ role: "user", content: JSON.stringify(input) }],
+        }, { signal: controller.signal, timeout: timeoutMs });
+        // Check the stop reason before reading content: it may not match the schema.
+        if (message.stop_reason === "refusal") return error(422, "refused", "L’assistant ne peut pas répondre à cette demande. Reformulez-la.");
+        if (message.stop_reason !== "end_turn") {
+          console.error(`sport-assistant: unusable stop_reason ${message.stop_reason}`);
           return error(502, "invalid_response", "La réponse est incomplète. Réessayez plus tard.");
-        const parsed = providerSchema.safeParse(JSON.parse(choice.message.content));
+        }
+        // Thinking and fallback marker blocks can precede the text.
+        const text = message.content.map((block) => block.type === "text" ? block.text : "").join("");
+        const parsed = providerSchema.safeParse(JSON.parse(text));
         if (!parsed.success)
           return error(502, "invalid_response", "La réponse n’a pas pu être vérifiée.");
         // Never expose the model-generated answer, observations or draft when
@@ -176,8 +190,13 @@ export function createHandler(deps: Dependencies) {
       };
       return await Promise.race([operation(), timeout]);
     } catch (cause) {
-      if (controller.signal.aborted || (cause instanceof Error && cause.message === "TIMEOUT"))
+      if (controller.signal.aborted || cause instanceof Anthropic.APIConnectionTimeoutError || (cause instanceof Error && cause.message === "TIMEOUT"))
         return error(504, "timeout", "L’assistant a mis trop de temps à répondre.");
+      if (cause instanceof Anthropic.APIError) {
+        // Status and error type only: never the message, which may quote the request.
+        console.error(`sport-assistant: provider error ${cause.status ?? "network"} ${cause.type ?? ""}`);
+        return error(502, "provider_unavailable", "L’assistant est temporairement indisponible.");
+      }
       return error(502, "invalid_response", "La réponse n’a pas pu être vérifiée.");
     } finally { if (timer !== undefined) clearTimeout(timer); }
   };

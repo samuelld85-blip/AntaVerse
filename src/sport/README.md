@@ -132,9 +132,13 @@ Chaque préparation reste un brouillon modifiable : elle ne démarre ni
 n’enregistre une séance sans action distincte de l’utilisateur.
 
 L’assistant est réservé aux utilisateurs connectés et passe par la fonction
-serveur Supabase `sport-assistant`. Le modèle fixé est
-`openai/gpt-6.1-sol` via OpenRouter, avec un raisonnement de niveau `medium`.
-OpenRouter et le fournisseur retenu peuvent traiter la requête. Le contexte
+serveur Supabase `sport-assistant`, qui appelle directement l’API Anthropic avec
+le SDK officiel. Le modèle fixé est `claude-sonnet-5-5`, en réflexion adaptative
+avec un effort `high` et une sortie structurée revalidée par zod. Si son filtre
+de sécurité décline une demande, le repli côté serveur d’Anthropic peut la
+traiter avec un autre modèle Claude. Anthropic conserve les demandes et réponses
+selon sa politique (30 jours par défaut, davantage en cas de signalement) : voir
+[`THIRD_PARTY_SERVICES.md`](../../docs/compliance/THIRD_PARTY_SERVICES.md). Le contexte
 comprend toutes les séances terminées de l’utilisateur, y compris les séances
 anciennes, toutes leurs séries terminées et les statistiques qui en sont
 calculées. Les noms, adresses e-mail, pseudos, commentaires, photos et données
@@ -161,7 +165,7 @@ garantie absolue.
 
 La fonction refuse les origines navigateur absentes de
 `SPORT_AI_ALLOWED_ORIGINS`, vérifie l’utilisateur Supabase côté serveur et
-applique des quotas atomiques par utilisateur et globaux. Sans clé OpenRouter,
+applique des quotas atomiques par utilisateur et globaux. Sans clé Anthropic,
 la fonction signale que le service est indisponible et ne fait aucun appel
 payant. Configuration, rétention des compteurs et vérifications :
 [CLOUD_SETUP.md](CLOUD_SETUP.md). Les exemples d’évaluation manuelle sont dans
@@ -169,6 +173,8 @@ payant. Configuration, rétention des compteurs et vérifications :
 La [revue produit Milo](../../docs/sport-ai-product-review.md) et un exemple
 d’évaluation manuelle sur cinq séances fictives de débutant sont disponibles ici :
 [`docs/examples/sport-ai-beginner.md`](../../docs/examples/sport-ai-beginner.md).
+Cet exemple daté d’octobre 2026 a été obtenu avec l’ancien modèle, avant le
+passage à l’API Anthropic.
 Le script manuel `scripts/demo-sport-ai.mjs` les régénère depuis
 `scripts/fixtures/sport-ai-beginner.json` ; ses appels payants ne font partie
 d’aucun test ni build.

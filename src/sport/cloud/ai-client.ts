@@ -42,7 +42,7 @@ export async function requestSportAssistant(
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 95_000);
+  }, 145_000);
   try {
     const response = await fetch(
       `${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/sport-assistant`,

@@ -219,7 +219,7 @@ test("Milo prepares once with full private history and fits small phones in both
     await expect(dialog.getByText("Milo · coach IA", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("checkbox")).toHaveCount(0);
     await expect(
-      dialog.getByText(/OpenRouter|OpenAI|Les repères de Milo|diagnostic médical/),
+      dialog.getByText(/Anthropic|Claude|Les repères de Milo|diagnostic médical/),
     ).toHaveCount(0);
     await expect(dialog.getByText(response.message, { exact: true })).toBeVisible();
     await expect.poll(() => requests.length).toBe(before + 1);

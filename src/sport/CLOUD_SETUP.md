@@ -201,7 +201,7 @@ supabase functions deploy sport-assistant --no-verify-jwt
 
 `verify_jwt=false` est intentionnel : le handler appelle `auth.getUser` avec le
 jeton reçu et refuse toute requête non authentifiée. Dans Supabase Dashboard →
-Edge Functions → Secrets, définir `OPENROUTER_API_KEY` (secret privé, jamais
+Edge Functions → Secrets, définir `ANTHROPIC_API_KEY` (secret privé, jamais
 dans le dépôt, la conversation ou une variable `NEXT_PUBLIC_*`) et
 `SPORT_AI_ALLOWED_ORIGINS`, liste séparée par des virgules d’origines exactes
 autorisées, par exemple `https://antaverse.vercel.app,http://localhost:3000`.
@@ -241,14 +241,51 @@ supprime les compteurs de plus de 7 jours au fil des appels. La suppression
 d’un compte supprime aussi ses compteurs. Ne pas créer de journal applicatif
 contenant le texte, l’en-tête d’authentification ou la clé fournisseur.
 
-Dans OpenRouter, restreindre la clé au modèle requis et activer le refus de
-collecte fournisseur (`data_collection: deny`) et le routage ZDR
-(`zdr: true`). Ces contrôles limitent les fournisseurs admissibles selon leurs
-réglages déclarés ; ils ne garantissent ni localisation UE ni absence absolue
-de traitement/rétention chez l’intermédiaire. Revoir les politiques courantes
-d’[OpenRouter](https://openrouter.ai/privacy/) et du
-[fournisseur de modèle](https://openai.com/policies/how-your-data-is-used-to-improve-model-performance/)
-avant la mise en service et périodiquement.
+### Appel à l’API Anthropic
+
+La fonction utilise le SDK officiel (`npm:@anthropic-ai/sdk`, version figée dans
+`supabase/functions/deno.json`) avec le modèle `claude-sonnet-5-5`, la réflexion
+adaptative, l’effort `high` et `output_config.format` pour la sortie structurée.
+Les bornes de longueur et de valeur, que les sorties structurées n’acceptent pas,
+sont déplacées dans les descriptions du schéma et toujours vérifiées par zod.
+
+- `max_tokens` vaut 16 000, réflexion comprise. Une réponse coupée est rejetée
+  (`invalid_response`), jamais affichée partiellement.
+- Un refus du filtre de sécurité est rejoué par Anthropic (`fallbacks: "default"`,
+  en bêta `server-side-fallback-2026-07-01`) : à la date de vérification, sur
+  Claude Sonnet 5 pour les catégories `cyber` et `frontier_llm` seulement. Un
+  refus final donne l’erreur `refused`.
+- La fonction abandonne après 130 s et l’application après 145 s : Supabase
+  répond lui-même 504 au-delà de 150 s sans réponse
+  ([limites](https://supabase.com/docs/guides/functions/limits)). Aucun nouvel
+  essai automatique : une réservation de quota paie au plus une demande.
+- Les journaux ne contiennent que le statut et le type d’erreur, ou le motif
+  d’arrêt, jamais le texte.
+
+Dans la Console Anthropic, utiliser de préférence un espace de travail dédié avec
+une limite de dépense. Chaque demande envoie tout l’historique terminé : son coût
+croît avec le carnet, et les quotas ci-dessus restent le garde-fou applicatif.
+
+Conservation et localisation (vérifiées le 2 décembre 2026) : Anthropic supprime
+par défaut les entrées et sorties de l’API dans les
+[30 jours](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data), davantage en cas de signalement ou d’obligation
+légale, et ne les utilise
+[pas par défaut pour l’entraînement](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training). Aucun accord de rétention
+nulle (ZDR) n’est en place, la requête ne fixe pas `inference_geo` (routage
+mondial) et le [stockage](https://platform.claude.com/docs/en/manage-claude/data-residency) est aux États-Unis. Revoir ces
+politiques avant la mise en service et périodiquement, et vérifier que
+l’organisation propriétaire de la clé relève bien des conditions commerciales.
+
+### Passage depuis l’ancien fournisseur
+
+1. Poser le secret `ANTHROPIC_API_KEY` dans Supabase (sans effet sur la fonction
+   encore déployée).
+2. Publier la PWA contenant la nouvelle politique de confidentialité, puis
+   aussitôt déployer la fonction avec la commande ci-dessus.
+3. Faire un essai réel avec un compte de test et des données fictives, puis
+   l’évaluation du périmètre (`scripts/evaluate-sport-ai-scope.mjs`).
+4. Seulement ensuite, supprimer le secret `OPENROUTER_API_KEY` et révoquer cette
+   clé : il permet jusque-là de redéployer l’ancienne version.
 
 Les boutons contextuels de préparation, relecture et progression déclenchent
 leur demande au toucher. L’import ouvre un champ de texte puis transmet le
@@ -268,14 +305,16 @@ outil. Le corps de requête est limité à 2 000 000 octets ; une demande qui
 dépasse cette limite est rejetée avec une erreur visible, sans suppression
 silencieuse de séances ou de séries.
 
-Si `OPENROUTER_API_KEY` n’est pas configurée, l’interface indique que
+Si `ANTHROPIC_API_KEY` n’est pas configurée, l’interface indique que
 l’assistant est indisponible après la demande ; aucun appel au fournisseur ni
 coût modèle n’est engagé. Pour chaque mise en service ou changement de
 configuration, exécuter les tests avec transport simulé, confirmer les origines
 autorisées, les limites et le nettoyage des compteurs, puis suivre
 [`docs/sport-ai-evaluation.md`](../../docs/sport-ai-evaluation.md). Les tests
-automatisés ne doivent jamais contacter OpenRouter. La fonction n’est pas
-utilisable sans clé valide.
+automatisés ne doivent jamais contacter Anthropic :
+`npx deno test --allow-env --allow-read --config supabase/functions/deno.json supabase/functions/sport-assistant/index.test.ts`.
+La fonction n’est pas utilisable sans clé valide.
 
 Voir aussi la [revue produit Milo](../../docs/sport-ai-product-review.md) et les
-[exemples d’évaluation](../../docs/examples/sport-ai-beginner.md).
+[exemples d’évaluation](../../docs/examples/sport-ai-beginner.md), datés
+d’octobre 2026 et obtenus avec l’ancien modèle.

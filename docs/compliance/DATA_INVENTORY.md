@@ -1,6 +1,7 @@
 # Inventaire des données — AntaVerse
 
-Dernière vérification technique : 2026-10-20 (voir CLAUDE.md § "Documentation
+Dernière vérification technique : 2026-10-20 ; assistant Sport (fournisseur,
+rétention) revu le 2026-12-02 (voir CLAUDE.md § "Documentation
 maintenance" pour les règles de mise à jour). Ce document reflète un audit
 réel du code à cette date, pas une hypothèse. À revérifier avant toute
 soumission Apple / Google, et à chaque changement touchant au stockage,
@@ -21,8 +22,8 @@ il faut distinguer deux régimes :
    uniquement sur la route `/sport`, et seulement si l'utilisateur crée un
    compte. Ce régime **transmet** un ensemble défini de données à Supabase
    (et, au choix de l'utilisateur, à Google ou Apple pour la connexion ;
-   les demandes volontaires à l’assistant passent aussi par OpenRouter et le
-   fournisseur du modèle). Il
+   les demandes volontaires à l’assistant passent aussi par l’API
+   Anthropic). Il
    est détaillé dans sa propre section plus bas.
 
 ## Méthode
@@ -144,7 +145,7 @@ sous le layout `/sport` ; (3) l'utilisateur crée un compte. Sans compte, le
 carnet Sport reste dans le régime local ci-dessus. Aucun jeu n'initialise
 Supabase. Seul le **carnet Sport** est synchronisé : rien des jeux d'ambiance.
 L’assistant est une fonction séparée, disponible uniquement à la demande d’un
-utilisateur connecté si la fonction et sa clé OpenRouter sont configurées.
+utilisateur connecté si la fonction et sa clé Anthropic sont configurées.
 
 | Donnée | Où | Finalité | Destinataire(s) | Stockage / durée | Base | Suppression |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -161,8 +162,8 @@ utilisateur connecté si la fonction et sa clé OpenRouter sont configurées.
 | Abonnement Web Push (endpoint, clés `p256dh`/`auth`) | `public.push_subscriptions` ; navigateur | Envoyer une notification « un ami a terminé une séance » | Supabase ; service push du navigateur (Google/Mozilla/Apple/Microsoft selon le navigateur) | Jusqu'à désactivation, déconnexion de l'appareil, ou expiration (nettoyée sur 404/410) | Consentement (permission navigateur) | Bouton Social « désactiver », déconnexion, réglages navigateur |
 | File de tâches push + événements de séance | `public.push_jobs`, `public.session_events` | Livraison différée / anti-doublon des notifications | Supabase (interne, non exposé aux clients) | `push_jobs` purgées après 7 jours ; `session_events` conservés pour dédoublonnage | Exécution du service | Cascade à la suppression de compte |
 | Adresse IP de l'appareil | Vue par Supabase (et les services OAuth / push) comme par tout serveur contacté | Acheminement des requêtes | Supabase / fournisseurs concernés | Selon la rétention du prestataire | Nécessité technique | Hors contrôle direct d'AntaVerse |
-| Demande écrite à l’assistant Sport | Transitoire dans `sport-assistant` ; envoyée à OpenRouter puis au fournisseur choisi quand l’utilisateur touche Préparer, Relire ou Progression ; pour l’import, après saisie et un seul envoi | Répondre à la demande de préparation, d’import texte, de relecture ou de progression | Supabase Edge Function, OpenRouter et fournisseur du modèle | Non enregistrée dans le carnet ; rétention chez les prestataires selon leurs politiques et réglages | Action contextuelle de l’utilisateur | Non conservée par AntaVerse ; supprimer la conversation/fermer l’écran |
-| Contexte sportif transmis à l’assistant | Construit à la demande depuis le carnet : toutes les séances terminées propres à l’utilisateur, même anciennes, toutes leurs séries terminées et les statistiques qui en sont calculées | Aider à préparer, comprendre ou revoir sa progression | Supabase Edge Function, OpenRouter et fournisseur du modèle | Transitoire ; aucune écriture dans le carnet ou sauvegarde cloud par l’assistant | Action contextuelle de l’utilisateur | Aucun stockage applicatif durable |
+| Demande écrite à l’assistant Sport | Transitoire dans `sport-assistant` ; envoyée à l’API Anthropic quand l’utilisateur touche Préparer, Relire ou Progression ; pour l’import, après saisie et un seul envoi | Répondre à la demande de préparation, d’import texte, de relecture ou de progression | Supabase Edge Function et Anthropic | Non enregistrée dans le carnet ; chez Anthropic, supprimée par défaut dans les 30 jours (contenu signalé : jusqu’à 2 ans ; scores de classification : jusqu’à 7 ans) | Action contextuelle de l’utilisateur | Non conservée par AntaVerse ; supprimer la conversation/fermer l’écran ne supprime pas la copie soumise à la rétention d’Anthropic |
+| Contexte sportif transmis à l’assistant | Construit à la demande depuis le carnet : toutes les séances terminées propres à l’utilisateur, même anciennes, toutes leurs séries terminées et les statistiques qui en sont calculées | Aider à préparer, comprendre ou revoir sa progression | Supabase Edge Function et Anthropic | Aucune écriture dans le carnet ou sauvegarde cloud par l’assistant ; chez Anthropic, mêmes durées que la demande écrite | Action contextuelle de l’utilisateur | Aucun stockage applicatif durable côté AntaVerse |
 | Compteurs de quota assistant (UUID, jour, compteurs de jour et minute) | Table dédiée Supabase, sans prompt ni réponse | Limiter les appels par utilisateur et globalement | Supabase uniquement | Fenêtres de plus de 7 jours purgées au prochain appel ; compteurs personnels supprimés avec le compte | Sécurité et limitation d’abus | Suppression du compte ; purge lors des appels |
 
 Notes :
@@ -185,11 +186,15 @@ Notes :
   des informations personnelles. Les demandes de plus de 2 000 000 octets sont
   rejetées avec une erreur visible ; le contexte n’est pas tronqué pour les
   faire tenir. Le modèle ne reçoit ni accès à la base ni
-  outil. Les paramètres OpenRouter demandent `data_collection: deny` et
-  `zdr: true` ; ils ne permettent pas de garantir une absence absolue de
-  traitement/rétention chez l’intermédiaire, ni une région UE.
+  outil. Aucun accord de rétention nulle n’est en place chez Anthropic, aucune
+  région UE n’est garantie ; détail dans `THIRD_PARTY_SERVICES.md` § Anthropic.
 
 ## Ce qui a changé cette conclusion / ce qui la changerait encore
+
+**Changé (2026-12)** : l’assistant Sport appelle directement l’API Anthropic
+(modèle Claude) à la place de l’intermédiaire OpenRouter et de son fournisseur.
+Mêmes données transmises ; les options de refus de collecte et de rétention
+nulle de l’intermédiaire disparaissent et les durées d’Anthropic s’appliquent.
 
 **Changé (2026-10)** : ajout de l’assistant Sport optionnel, qui transmet à
 OpenRouter et au fournisseur sélectionné le texte et l’historique sportif

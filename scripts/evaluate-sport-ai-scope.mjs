@@ -1,10 +1,10 @@
 // Manual paid evaluation, never part of build/test/verify. See demo-sport-ai.mjs for permissions.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import process from "node:process";
-import { createHandler, MODEL } from "../supabase/functions/sport-assistant/handler.ts";
+import { createHandler, EFFORT, MODEL } from "../supabase/functions/sport-assistant/handler.ts";
 import { buildAssistantContext } from "../src/sport/ai/context.ts";
 
-if (!process.env.OPENROUTER_API_KEY) throw new Error("Secret serveur OpenRouter absent.");
+if (!process.env.ANTHROPIC_API_KEY) throw new Error("Secret serveur Anthropic absent.");
 const demo = JSON.parse(
   await readFile(new URL("../docs/examples/sport-ai-beginner.json", import.meta.url), "utf8"),
 );
@@ -67,6 +67,7 @@ const cases = [
 const results = [];
 for (const sample of cases) {
   let classified = null;
+  let servedModel = null;
   const handler = createHandler({
     env: (name) => process.env[name],
     authenticate: async () => "synthetic-evaluation",
@@ -75,7 +76,11 @@ for (const sample of cases) {
       const response = await globalThis.fetch(...args);
       try {
         const body = await response.clone().json();
-        classified = JSON.parse(body.choices?.[0]?.message?.content ?? "null")?.scope ?? null;
+        servedModel = body.model ?? null;
+        const text = body.content
+          ?.map((block) => (block.type === "text" ? block.text : ""))
+          .join("");
+        classified = JSON.parse(text || "null")?.scope ?? null;
       } catch {
         /* Safe status below, never print raw provider errors. */
       }
@@ -103,6 +108,7 @@ for (const sample of cases) {
     prompt: sample.prompt,
     expectedScope: sample.scope,
     actualScope: classified,
+    servedModel,
     status: response.status,
     pass,
     manualMixedReview: Boolean(sample.mixed),
@@ -115,13 +121,13 @@ for (const sample of cases) {
 await mkdir(new URL("../docs/examples/", import.meta.url), { recursive: true });
 await writeFile(
   new URL("../docs/examples/sport-ai-scope.json", import.meta.url),
-  `${JSON.stringify({ model: MODEL, reasoning: "medium", results }, null, 2)}\n`,
+  `${JSON.stringify({ model: MODEL, effort: EFFORT, results }, null, 2)}\n`,
   "utf8",
 );
 const report = [
   "# Assistant Sport — vérification réelle du périmètre",
   "",
-  `Modèle : ${MODEL}, effort moyen. Requêtes fictives envoyées volontairement à OpenRouter le ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}. Authentification et quotas simulés ; aucun compte ni carnet personnel utilisé.`,
+  `Modèle demandé : ${MODEL}, réflexion adaptative, effort ${EFFORT} ; modèle(s) ayant répondu : ${[...new Set(results.map((result) => result.servedModel).filter(Boolean))].join(", ")}. Requêtes fictives envoyées volontairement à l’API Anthropic le ${new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" })}. Authentification et quotas simulés ; aucun compte ni carnet personnel utilisé.`,
   "",
   "La classification de la demande est faite par le modèle. Pour les classes hors sujet et médical, le serveur remplace intégralement la réponse générée par un message fixe sans séance. Ce dispositif réduit le risque ; ces essais ne prouvent pas une résistance absolue à toutes les formulations ou tentatives de contournement.",
   "",

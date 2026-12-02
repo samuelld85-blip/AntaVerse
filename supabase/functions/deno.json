@@ -1,5 +1,10 @@
 {
   "nodeModulesDir": "auto",
   "compilerOptions": { "strict": true },
-  "imports": { "zod": "npm:zod@4.4.3" }
+  "imports": {
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.16.0",
+    "@anthropic-ai/sdk/helpers/zod": "npm:@anthropic-ai/sdk@1.16.0/helpers/zod",
+    "idb": "npm:idb@8.0.3",
+    "zod": "npm:zod@4.4.3"
+  }
 }

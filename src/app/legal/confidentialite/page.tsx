@@ -71,23 +71,36 @@ export default function PrivacyPolicyPage() {
       <p>
         L’assistant Sport est facultatif et réservé aux comptes connectés. Le toucher sur un bouton
         de préparation, de relecture ou de progression envoie la demande et le contexte du carnet à
-        notre fonction Supabase, puis à OpenRouter et au fournisseur du modèle configuré. Pour
-        importer un programme, vous saisissez le texte puis le transmettez avec un seul envoi. Le
-        modèle fixe est OpenAI GPT-6.1 Sol, avec un niveau de raisonnement moyen. Le contexte comprend
-        toutes vos séances terminées, y compris les plus anciennes, toutes les séries terminées et
-        les statistiques calculées depuis le carnet.
-        Les noms, e-mails, pseudos, commentaires, photos et données d’amis sont exclus. Les
-        exercices, dates, équipement, charges et répétitions peuvent être transmis. Votre texte peut
-        lui-même contenir des données personnelles : évitez d’y saisir des informations que vous ne
-        souhaitez pas transmettre. L’assistant ne reçoit aucun accès à la base et ses réponses
-        restent en mémoire ; elles ne sont ni sauvegardées dans votre compte ni ajoutées
-        automatiquement au carnet. Les demandes supérieures à 2 000 000 octets sont refusées sans
-        troncature silencieuse. Des compteurs techniques de quota (identifiant de compte et
-        nombres de demandes, sans texte) sont supprimés avec le compte. À chaque nouvelle demande,
-        les compteurs de plus de sept jours sont effacés. OpenRouter agit comme intermédiaire ; les
-        réglages de refus de collecte fournisseur et de rétention nulle sont demandés, sans garantie
-        d’absence absolue de traitement ou de rétention. Les politiques des prestataires
-        s’appliquent également.
+        notre fonction Supabase, puis à l’API d’Anthropic. Pour importer un programme, vous saisissez
+        le texte puis le transmettez avec un seul envoi. Le modèle demandé est Claude Sonnet 5.5,
+        avec une réflexion adaptative et un niveau d’effort élevé ; lorsque son filtre de sécurité
+        décline une demande, Anthropic peut la traiter avec un autre modèle Claude. Le contexte
+        comprend toutes vos séances terminées, y compris les plus anciennes, toutes les séries
+        terminées et les statistiques calculées depuis le carnet. Les noms, e-mails, pseudos,
+        commentaires, photos et données d’amis sont exclus. Les exercices, dates, équipement, charges
+        et répétitions peuvent être transmis. Votre texte peut lui-même contenir des données
+        personnelles : évitez d’y saisir des informations que vous ne souhaitez pas transmettre.
+        L’assistant ne reçoit aucun accès à la base et ses réponses restent en mémoire dans
+        l’application ; elles ne sont ni sauvegardées dans votre compte ni ajoutées automatiquement
+        au carnet. Les demandes supérieures à 2 000 000 octets sont refusées sans troncature
+        silencieuse. Des compteurs techniques de quota (identifiant de compte et nombres de
+        demandes, sans texte) sont supprimés avec le compte. À chaque nouvelle demande, les compteurs
+        de plus de sept jours sont effacés.
+      </p>
+      <p>
+        Anthropic conserve ces demandes et réponses un certain temps. Selon sa{" "}
+        <a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">
+          politique de conservation pour les produits commerciaux
+        </a>
+        , consultée le 2 décembre 2026, elles sont supprimées automatiquement de ses systèmes dans les
+        30 jours. Elles peuvent être gardées plus longtemps lorsque la loi l’exige ou pour faire
+        respecter sa politique d’utilisation : un contenu signalé par ses contrôles de sécurité peut
+        être conservé jusqu’à 2 ans, et les scores de classification associés jusqu’à 7 ans. Anthropic{" "}
+        <a href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">
+          indique ne pas utiliser par défaut
+        </a>{" "}
+        les données de ses produits commerciaux pour entraîner ses modèles. AntaVerse ne dispose pas d’un accord de rétention
+        nulle et ne garantit donc pas l’absence de conservation.
       </p>
       <h2 id="stockage-local">3. Stockage local</h2>
       <ul>
@@ -131,18 +144,23 @@ export default function PrivacyPolicyPage() {
       <p>
         {legalConfig.hostName} héberge le site et peut traiter les journaux techniques nécessaires à
         sa distribution. Supabase fournit les comptes, la base Sport et la fonction de l’assistant.
-        OpenRouter relaie les demandes vers le modèle configuré. Google ou Apple interviennent si
-        vous choisissez leur connexion. Les services push du navigateur acheminent les notifications
-        autorisées. Vos amis acceptés reçoivent les informations décrites ci-dessus.
+        Anthropic traite les demandes de l’assistant avec ses modèles Claude. Google ou Apple
+        interviennent si vous choisissez leur connexion. Les services push du navigateur acheminent
+        les notifications autorisées. Vos amis acceptés reçoivent les informations décrites
+        ci-dessus.
       </p>
       <h2>7. Hébergement et transferts</h2>
       <p>
         La région de la base Sport est choisie à la création du projet Supabase. L’hébergement web,
-        les connexions sociales, les push et le traitement assistant via OpenRouter et le
-        fournisseur du modèle peuvent utiliser des infrastructures internationales. L’éditeur doit
-        renseigner la région retenue et vérifier les garanties contractuelles des prestataires avant
-        activation du service en production. Aucune résidence UE ni absence absolue de rétention
-        n’est garantie pour l’assistant.
+        les connexions sociales, les push et le traitement assistant par Anthropic peuvent utiliser
+        des infrastructures internationales. Pour l’assistant, le modèle peut être exécuté dans
+        différentes régions du monde et Anthropic{" "}
+        <a href="https://platform.claude.com/docs/en/manage-claude/data-residency">
+          indique stocker les données de son API aux États-Unis
+        </a>
+        . Aucune résidence dans l’Union européenne n’est garantie. L’éditeur doit renseigner la région retenue
+        et vérifier les garanties contractuelles des prestataires avant activation du service en
+        production.
       </p>
       <h2>8. Conservation</h2>
       <p>
@@ -152,9 +170,9 @@ export default function PrivacyPolicyPage() {
         identifiants des séances déjà annoncées restent pour éviter les doublons. Les compteurs de
         quota de l’assistant ne contiennent pas de texte : ceux de plus de sept jours sont purgés
         lors de la demande suivante, et les compteurs personnels sont supprimés avec le compte. Les
-        demandes et réponses ne sont pas conservées dans le carnet ; les durées de traitement et de
-        rétention des prestataires dépendent de leurs politiques et réglages. Les journaux
-        d’infrastructure suivent les politiques des prestataires.
+        demandes et réponses de l’assistant ne sont pas conservées dans le carnet ; chez Anthropic,
+        elles suivent les durées indiquées à la section 2. Les journaux d’infrastructure suivent les
+        politiques des prestataires.
       </p>
       <h2>9. Vos droits et contrôles</h2>
       <p>

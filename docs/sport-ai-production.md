@@ -1,5 +1,10 @@
 # Milo — mise en service du 20 octobre 2026
 
+> Compte rendu daté. L’assistant passait alors par OpenRouter. Le code appelle
+> désormais directement l’API Anthropic ; ce compte rendu ne prouve ni le
+> déploiement ni le fonctionnement de cette nouvelle version. Procédure de
+> bascule : [CLOUD_SETUP.md](../src/sport/CLOUD_SETUP.md).
+
 ## Serveur Supabase
 
 Projet : `xssknztcrujaqzwtqhdq` (Antaverse, eu-west-2), identique à la configuration publique de la PWA.

@@ -70,13 +70,13 @@ présents au build, sur la route `/sport`, après création d'un compte.
   `SPORT_AI_ALLOWED_ORIGINS` et les quotas sont appliqués atomiquement côté
   base. Les erreurs ne doivent pas exposer la réponse brute du fournisseur ;
   ne jamais journaliser le prompt, la réponse, le jeton de session ou la clé
-  OpenRouter. Le modèle n’a ni accès direct à la base ni outils. Le contexte
+  Anthropic (seuls le statut, le type d’erreur ou le motif d’arrêt le sont). Le modèle n’a ni accès direct à la base ni outils. Le contexte
   contient toutes les séances terminées du compte, y compris les anciennes,
   toutes leurs séries terminées et les statistiques calculées ; noms, e-mails,
   pseudos, commentaires, photos et données d’amis sont exclus. Les requêtes
   supérieures à 2 000 000 octets sont rejetées sans troncature silencieuse.
-  Les paramètres OpenRouter demandent le refus de collecte fournisseur et
-  ZDR, sans garantir une rétention nulle absolue ni un traitement en UE.
+  Aucun accord de rétention nulle n’est en place chez Anthropic et aucun
+  traitement en UE n’est garanti (`THIRD_PARTY_SERVICES.md` § Anthropic).
 - **Tests de sécurité** : `npx vitest run src/sport/cloud` exécute la vraie
   migration SQL dans PGlite avec des rôles distincts et vérifie RLS,
   versions, amitiés et file push ; le test Deno de l'edge function couvre le
